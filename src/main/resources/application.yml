@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: pedidos-conciliacao
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/conciliacao}
+    username: ${DB_USER:conciliacao}
+    password: ${DB_PASSWORD:conciliacao}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: conciliacao
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: dev.betioli.conciliacao.evento
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
