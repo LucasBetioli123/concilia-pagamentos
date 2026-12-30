@@ -5,7 +5,10 @@
 **Compara o que foi pedido com o que foi pago e mostra na hora o que não bate.** Serviço em Java 21 e Spring Boot com
 eventos no Kafka, feito para continuar certo quando o gateway repete um aviso ou o Kafka sai do ar.
 
-![Tela do Concilia: cada pedido com duas barras, a do valor pedido e a do valor pago; em vermelho, o que foi cobrado a mais](docs/tela.png)
+**[Abrir a demonstração](https://lucasbetioli123.github.io/concilia-pagamentos/)** e cobrar um cliente duas vezes, sem instalar nada. No navegador, um script com as mesmas
+regras faz o papel do serviço e do Kafka.
+
+[![Tela do Concilia: cada pedido com duas barras, a do valor pedido e a do valor pago; em vermelho, o que foi cobrado a mais](docs/tela.png)](https://lucasbetioli123.github.io/concilia-pagamentos/)
 
 | O que acontece | O que o serviço faz |
 |---|---|
