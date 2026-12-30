@@ -16,7 +16,8 @@ eventos no Kafka, feito para continuar certo quando o gateway repete um aviso ou
 | Chega uma mensagem que nem dá para ler | vai para uma fila separada e não trava as outras |
 
 Cada linha da tabela tem um teste de integração com **PostgreSQL e Kafka de verdade**, que roda a cada push. No teste da
-queda, o contêiner do Kafka é congelado enquanto o pedido entra.
+queda, o contêiner do Kafka é congelado enquanto o pedido entra. Só o recálculo quando o pedido chega depois do
+pagamento é testado nas regras, sem o Kafka.
 
 **Stack:** Java 21, Spring Boot 3.4, Spring Data JPA, Flyway, PostgreSQL 16, Apache Kafka (KRaft), JUnit 5,
 Testcontainers, Docker Compose, GitHub Actions.
