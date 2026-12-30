@@ -28,6 +28,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -59,12 +60,8 @@ class ConciliacaoIntegrationTest {
         return UUID.fromString((String) resp.getBody().get("id"));
     }
 
-    private void pagar(UUID pedidoId, String valor, String pagamentoId, UUID eventoId) {
-        var body = new java.util.HashMap<String, Object>(Map.of("pagamentoId", pagamentoId, "pedidoId", pedidoId,
-                "valor", valor));
-        if (eventoId != null) {
-            body.put("eventoId", eventoId);
-        }
+    private void pagar(UUID pedidoId, String valor, String pagamentoId) {
+        var body = Map.of("pagamentoId", pagamentoId, "pedidoId", pedidoId, "valor", valor);
         assertThat(http.postForEntity("/pagamentos", body, Map.class).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     }
 
@@ -77,17 +74,18 @@ class ConciliacaoIntegrationTest {
     @Test
     void pedidoEPagamentoDoMesmoValorConciliam() {
         UUID pedido = criarPedido("250.00");
-        pagar(pedido, "250.00", "pg-1", null);
+        pagar(pedido, "250.00", "pg-1");
         Conciliacao c = aguardarStatus(pedido, StatusConciliacao.CONCILIADO);
         assertThat(c.getPagamentos()).isEqualTo(1);
+        assertThat(http.getForObject("/conciliacoes", String.class)).contains(pedido.toString());
+        assertThat(http.getForObject("/conciliacoes?status=DIVERGENTE", String.class)).doesNotContain(pedido.toString());
     }
 
     @Test
-    void eventoReenviadoEhAplicadoUmaVezSo() throws Exception {
+    void pagamentoReenviadoPeloGatewayContaUmaVezSo() throws Exception {
         UUID pedido = criarPedido("80.00");
-        UUID evento = UUID.randomUUID();
-        pagar(pedido, "80.00", "pg-2", evento);
-        pagar(pedido, "80.00", "pg-2", evento);   // o gateway reenviou
+        pagar(pedido, "80.00", "pg-2");
+        pagar(pedido, "80.00", "pg-2");             // o gateway reenviou
         aguardarStatus(pedido, StatusConciliacao.CONCILIADO);
         Thread.sleep(1500);                         // dá tempo do reenvio ser consumido
         Conciliacao c = conciliacoes.findById(pedido).orElseThrow();
@@ -98,8 +96,8 @@ class ConciliacaoIntegrationTest {
     @Test
     void cobrancaEmDuplicidadeFicaDivergente() {
         UUID pedido = criarPedido("99.90");
-        pagar(pedido, "99.90", "pg-3", null);
-        pagar(pedido, "99.90", "pg-4", null);       // pagamentos diferentes para o mesmo pedido
+        pagar(pedido, "99.90", "pg-3");
+        pagar(pedido, "99.90", "pg-4");       // pagamentos diferentes para o mesmo pedido
         Conciliacao c = aguardarStatus(pedido, StatusConciliacao.DIVERGENTE);
         assertThat(c.getDiferenca()).isEqualByComparingTo("99.90");
     }
@@ -107,8 +105,32 @@ class ConciliacaoIntegrationTest {
     @Test
     void pagamentoSemPedidoEhSinalizado() {
         UUID inexistente = UUID.randomUUID();
-        pagar(inexistente, "10.00", "pg-5", null);
+        pagar(inexistente, "10.00", "pg-5");
         aguardarStatus(inexistente, StatusConciliacao.PAGAMENTO_SEM_PEDIDO);
+    }
+
+    @Test
+    void pedidoCriadoComKafkaForaDoArEhConciliadoQuandoEleVolta() {
+        var docker = kafka.getDockerClient();
+        UUID pedido;
+        docker.pauseContainerCmd(kafka.getContainerId()).exec();
+        try {
+            pedido = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> criarPedido("40.00"));
+            pagar(pedido, "40.00", "pg-6");
+        } finally {
+            docker.unpauseContainerCmd(kafka.getContainerId()).exec();
+        }
+        await().atMost(Duration.ofSeconds(60)).untilAsserted(() -> assertThat(conciliacoes.findById(pedido)).get()
+                .extracting(Conciliacao::getStatus).isEqualTo(StatusConciliacao.CONCILIADO));
+    }
+
+    @Test
+    void valorComMaisDeDuasCasasEhRecusado() {
+        var pedido = Map.of("clienteId", "cli-1", "valor", "10.005");
+        assertThat(http.postForEntity("/pedidos", pedido, Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        var pagamento = Map.of("pagamentoId", "pg-7", "pedidoId", UUID.randomUUID(), "valor", "10.005");
+        assertThat(http.postForEntity("/pagamentos", pagamento, Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test

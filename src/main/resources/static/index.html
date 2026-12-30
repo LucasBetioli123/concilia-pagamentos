@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
+<title>Concilia</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light;--azul:#2233c9;--tinta:#11163a;--apagado:#5b6080;--linha:#dfe2ef;--ok:#0b7f63;--erro:#c8341b;--falta:#8a5a00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--tinta);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--azul);color:#fff;padding:28px max(4vw,16px) 32px}
+header>div,main{max-width:1180px;margin:auto}
+h1{font-size:34px;line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+header p{margin:0;opacity:.86}
+.totais{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 28px;margin:26px 0 0}
+.totais dt{font-size:14px;opacity:.86}.totais dd{margin:0;font-size:38px;font-weight:600;line-height:1.1;letter-spacing:-.02em}
+main{padding:26px max(4vw,16px) 60px;display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:44px}
+@media(min-width:1240px){main{padding-inline:0}}
+button,input{font:inherit;color:inherit}
+button{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid #b9bfdc;background:#fff;font-weight:600;cursor:pointer}
+button:hover{border-color:var(--azul);color:var(--azul)}
+:focus-visible{outline:3px solid #8f9bff;outline-offset:2px}
+form button{background:var(--azul);color:#fff;border-color:var(--azul);width:100%;min-height:46px}form button:hover{color:#fff;background:#18259c}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:14px}
+input{display:block;width:100%;min-height:46px;margin-top:4px;padding:0 12px;border:1px solid #b9bfdc;border-radius:8px;background:#fff;font-weight:400;font-size:16px}
+h2{font-size:18px;margin:0 0 14px}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:4px 22px;align-items:center;padding:16px 0;border-top:1px solid var(--linha)}
+li:first-child{border-top:0;padding-top:4px}
+.id{font-weight:600}.st{font-size:14px;font-weight:600;display:block}
+.CONCILIADO{color:var(--ok)}.DIVERGENTE{color:var(--erro)}.PAGAMENTO_PARCIAL,.PAGAMENTO_SEM_PEDIDO{color:var(--falta)}.AGUARDANDO_PAGAMENTO{color:var(--apagado)}
+.bar{display:grid;grid-template-columns:52px minmax(0,1fr) 116px;gap:10px;align-items:center;font-size:14px}
+.bar i{height:12px;display:block;border-radius:0 4px 4px 0;background:#aeb6ea}
+.bar.pago i{background:linear-gradient(90deg,var(--azul) var(--corte),var(--erro) var(--corte))}
+.bar b{text-align:right;font-weight:600}.bar span{color:var(--apagado)}
+.acoes{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;width:232px}
+#aviso{min-height:48px;margin:14px 0 0;font-size:14px;color:var(--apagado)}
+.vazio{color:var(--apagado);max-width:46ch}
+@media(max-width:900px){main{grid-template-columns:1fr;gap:28px}aside{order:-1}li{grid-template-columns:1fr}.acoes{justify-content:flex-start;width:auto}.totais{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header><div>
+  <h1>Concilia</h1>
+  <p>O que foi pedido e o que foi pago, lado a lado.</p>
+  <dl class="totais" id="totais"></dl>
+</div></header>
+<main>
+  <section aria-labelledby="t-lista"><h2 id="t-lista">Pedidos</h2><ul id="lista"></ul></section>
+  <aside>
+    <h2>Novo pedido</h2>
+    <form id="novo">
+      <label>Cliente<input name="clienteId" required maxlength="80" value="Mercado Aurora"></label>
+      <label>Valor (R$)<input name="valor" required type="number" min="0.01" step="0.01" value="250.00"></label>
+      <button>Criar pedido</button>
+    </form>
+    <p id="aviso" role="status">Os botões de pagamento fazem o papel do gateway: cobram o cliente e avisam este serviço.</p>
+  </aside>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const brl = v => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const rotulo = { CONCILIADO: "Conciliado", DIVERGENTE: "Pago a mais", PAGAMENTO_PARCIAL: "Pago em parte",
+  AGUARDANDO_PAGAMENTO: "Aguardando pagamento", PAGAMENTO_SEM_PEDIDO: "Pagamento sem pedido" };
+const ultimo = {};   // último pagamento de cada pedido nesta aba, para poder reenviar
+let seq = Date.now(), visto = "";
+
+const enviar = async (url, corpo) => {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
+  if (!r.ok) throw new Error(r.status === 400 ? "Dados inválidos. Confira o cliente e o valor." : `O servidor respondeu ${r.status}.`);
+  return r.json();
+};
+const avisar = t => { $("#aviso").textContent = t; };
+
+function linha(c) {
+  const pedido = Number(c.valorPedido ?? 0), pago = Number(c.valorPago), max = Math.max(pedido, pago) || 1;
+  const id = c.pedidoId, li = document.createElement("li");
+  const corte = pago ? Math.min(100, pedido / pago * 100) : 100;
+  li.innerHTML = `
+    <div><span class="id">${id.slice(0, 8)}</span><span class="st ${c.status}">${rotulo[c.status]}</span></div>
+    <div>
+      <div class="bar"><span>Pedido</span><i style="width:${pedido / max * 100}%"></i><b>${c.valorPedido == null ? "não existe" : brl(pedido)}</b></div>
+      <div class="bar pago"><span>Pago</span><i style="width:${pago / max * 100}%;--corte:${corte}%"></i><b>${brl(pago)}</b></div>
+    </div>
+    <div class="acoes"></div>`;
+  const botao = (texto, valor, reenvio) => {
+    const b = document.createElement("button"); b.textContent = texto;
+    b.onclick = async () => {
+      try {
+        const p = reenvio ? ultimo[id] : { pagamentoId: `gw-${seq++}`, pedidoId: id, valor: valor.toFixed(2) };
+        await enviar("/pagamentos", p); ultimo[id] = p;
+        avisar(reenvio ? `O gateway mandou ${p.pagamentoId} de novo. O valor pago não muda.` : `Pagamento ${p.pagamentoId} de ${brl(p.valor)} confirmado.`);
+        setTimeout(carregar, 600);
+      } catch (e) { avisar(e.message); }
+    };
+    li.querySelector(".acoes").append(b);
+  };
+  if (pedido > pago) botao(pago ? "Pagar o resto" : "Pagar", pedido - pago);
+  else if (c.status === "CONCILIADO") botao("Cobrar de novo", pedido);
+  if (ultimo[id]) botao("Reenviar", 0, true);
+  return li;
+}
+
+async function carregar() {
+  try {
+    const cs = await (await fetch("/conciliacoes")).json();
+    const conta = s => cs.filter(c => c.status === s).length;
+    $("#totais").innerHTML = [["Conciliados", conta("CONCILIADO")], ["Pagos a mais", conta("DIVERGENTE")],
+      ["Pagos em parte", conta("PAGAMENTO_PARCIAL")], ["Aguardando", conta("AGUARDANDO_PAGAMENTO")]]
+      .map(([t, n]) => `<div><dt>${t}</dt><dd>${n}</dd></div>`).join("");
+    const novo = JSON.stringify(cs) + Object.keys(ultimo);
+    if (novo !== visto) { visto = novo; $("#lista").replaceChildren(...cs.map(linha)); }   // redesenhar à toa tira o foco do teclado
+    if (!cs.length) $("#lista").innerHTML = '<p class="vazio">Nenhum pedido ainda. Crie o primeiro no formulário e depois pague por aqui.</p>';
+  } catch { avisar("Sem resposta do servidor. Nova tentativa em instantes."); }
+}
+
+$("#novo").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const p = await enviar("/pedidos", Object.fromEntries(new FormData(e.target)));
+    avisar(`Pedido ${p.id.slice(0, 8)} de ${brl(p.valor)} criado para ${p.clienteId}.`);
+    setTimeout(carregar, 600);
+  } catch (err) { avisar(err.message); }
+};
+carregar(); setInterval(carregar, 4000);
+</script>
+</body>
+</html>

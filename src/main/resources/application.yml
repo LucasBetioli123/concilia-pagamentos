@@ -19,6 +19,10 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        # com o Kafka fora, desistir logo: o evento continua na outbox e é tentado de novo
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
     consumer:
       group-id: conciliacao
       auto-offset-reset: earliest

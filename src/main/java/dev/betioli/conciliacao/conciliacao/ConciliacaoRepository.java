@@ -15,6 +15,8 @@ public interface ConciliacaoRepository extends JpaRepository<Conciliacao, UUID> 
 
     List<Conciliacao> findByStatusOrderByAtualizadoEmDesc(StatusConciliacao status);
 
+    List<Conciliacao> findTop100ByOrderByAtualizadoEmDesc();
+
     /**
      * Cria a linha do pedido se ainda não existir. Com dois consumidores (pedidos e pagamentos)
      * chegando juntos, um "find, senão new + save" deixava os dois criarem a mesma linha e o

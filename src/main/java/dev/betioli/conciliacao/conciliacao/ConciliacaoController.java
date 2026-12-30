@@ -25,9 +25,9 @@ public class ConciliacaoController {
         return ResponseEntity.of(conciliacoes.findById(pedidoId));
     }
 
-    /** Ex.: GET /conciliacoes?status=DIVERGENTE para a fila de análise do financeiro. */
+    /** Ex.: GET /conciliacoes?status=DIVERGENTE para a fila de análise do financeiro. Sem status, as 100 mais recentes. */
     @GetMapping
-    public List<Conciliacao> porStatus(@RequestParam StatusConciliacao status) {
-        return conciliacoes.findByStatusOrderByAtualizadoEmDesc(status);
+    public List<Conciliacao> listar(@RequestParam(required = false) StatusConciliacao status) {
+        return status == null ? conciliacoes.findTop100ByOrderByAtualizadoEmDesc() : conciliacoes.findByStatusOrderByAtualizadoEmDesc(status);
     }
 }

@@ -2,13 +2,15 @@ package dev.betioli.conciliacao.pedido;
 
 import dev.betioli.conciliacao.config.KafkaConfig;
 import dev.betioli.conciliacao.evento.Eventos.PedidoCriado;
+import dev.betioli.conciliacao.outbox.Outbox;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,29 +26,29 @@ import java.util.UUID;
 @RequestMapping("/pedidos")
 public class PedidoController {
 
-    public record CriarPedido(@NotBlank String clienteId, @NotNull @DecimalMin("0.01") BigDecimal valor) {
+    public record CriarPedido(@NotBlank @Size(max = 80) String clienteId,
+                              @NotNull @DecimalMin("0.01") @Digits(integer = 12, fraction = 2) BigDecimal valor) {
     }
 
     private final PedidoRepository pedidos;
-    private final KafkaTemplate<Object, Object> kafka;
+    private final Outbox outbox;
     private final TransactionTemplate tx;
 
-    public PedidoController(PedidoRepository pedidos, KafkaTemplate<Object, Object> kafka, TransactionTemplate tx) {
+    public PedidoController(PedidoRepository pedidos, Outbox outbox, TransactionTemplate tx) {
         this.pedidos = pedidos;
-        this.kafka = kafka;
+        this.outbox = outbox;
         this.tx = tx;
     }
 
-    /**
-     * Grava o pedido e só depois publica o evento. Se a publicação falhar, o pedido existe mas o
-     * evento não: o próximo passo natural é um outbox transacional (ver README).
-     */
+    /** Pedido e evento são gravados na mesma transação; a outbox cuida do envio ao Kafka. */
     @PostMapping
     public ResponseEntity<Pedido> criar(@Valid @RequestBody CriarPedido body) {
-        Pedido pedido = tx.execute(s -> pedidos.save(new Pedido(body.clienteId(), body.valor())));
-        var evento = new PedidoCriado(UUID.randomUUID(), pedido.getId(), pedido.getClienteId(), pedido.getValor(),
-                pedido.getCriadoEm());
-        kafka.send(KafkaConfig.PEDIDOS_CRIADOS, pedido.getId().toString(), evento).join();
+        Pedido pedido = tx.execute(s -> {
+            Pedido p = pedidos.save(new Pedido(body.clienteId(), body.valor()));
+            outbox.registrar(KafkaConfig.PEDIDOS_CRIADOS, p.getId(),
+                    new PedidoCriado(UUID.randomUUID(), p.getId(), p.getClienteId(), p.getValor(), p.getCriadoEm()));
+            return p;
+        });
         return ResponseEntity.status(HttpStatus.CREATED).body(pedido);
     }
 

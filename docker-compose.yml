@@ -24,13 +24,18 @@ services:
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      timeout: 20s
+      retries: 15
 
   app:
     build: .
     profiles: ["app"]
     depends_on:
       postgres: { condition: service_healthy }
-      kafka: { condition: service_started }
+      kafka: { condition: service_healthy }
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/conciliacao
       KAFKA_BOOTSTRAP: kafka:19092
